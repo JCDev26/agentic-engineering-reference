@@ -167,6 +167,7 @@ export function runCiReview(input: ReviewInput, boundary: VerificationBoundary):
   let session: ReviewPacket["session"] = { status: "review-ready", reason: "Fixture verification reached human review; acceptance remains pending." };
   const checks: RunCheck[] = [];
   const evidence: Evidence[] = [];
+  const verificationJudgments: Evidence[] = [];
   let verificationWorkflow: WorkflowRunResult | undefined;
   const stop = (status: SessionStatus, reason: string) => { session = { status, reason }; };
   const control = boundary.observe();
@@ -239,6 +240,8 @@ export function runCiReview(input: ReviewInput, boundary: VerificationBoundary):
         stop("blocked", "Verification did not return a trustworthy native judgment; no automatic retry.");
         break;
       }
+      // A specialist can forward a matching result. Only the direct judgment counts for this action.
+      verificationJudgments.push(...results);
     }
     if (session.status === "review-ready" && verificationActions.some(action => !checks.some(check => check.name === action))) {
       stop("blocked", "Both named verification judgments are required.");
@@ -254,9 +257,10 @@ export function runCiReview(input: ReviewInput, boundary: VerificationBoundary):
     } } }]);
   }
 
+  const applicable = session.status === "review-ready";
   let evaluation = new DeterministicEvaluator().evaluate({ id: `${context.taskId}:evaluation`,
-    targetId: context.taskId, targetType: "workflow", evidence,
-    applicable: session.status === "review-ready", inapplicableReason: session.reason,
+    targetId: context.taskId, targetType: "workflow", evidence: applicable ? verificationJudgments : evidence,
+    applicable, inapplicableReason: session.reason,
     requirements: verificationActions.map(action => ({ type: "test-result", producer: verificationProducer,
       contributionId: `${context.taskId}:verify:${action}`, metadata: { ...revisionMetadata(context), action, status: "passed" } })),
   });

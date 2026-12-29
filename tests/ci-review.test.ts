@@ -270,19 +270,45 @@ describe("CI review fixture scenario: deterministic contracts, not an agent benc
     }
   });
 
-  it("retains an actual failed test judgment independently of successful execution", () => {
-    const fixture = createCiReviewFixture(); const execute = fixture.executor.execute;
-    fixture.executor.execute = request => {
-      const result = execute(request);
-      if (request.capabilityId === "verification.unit") result.evidence![0]!.metadata!.status = "failed";
-      return result;
-    };
-    const result = runCiReview(fixture.input, fixture.boundary);
-    expect(result.attempts[0]?.native?.execution?.status).toBe("succeeded");
-    expect(result.report.checks[0]?.status).toBe("failed");
-    expect(result.evaluation.result).toBe("failed");
-    expect(result.outcome.status).toBe("failed");
-  });
+  it.each(["no forwarded result", "same binding", "reversed specialists", "distinct ID", "other producer"] as const)(
+    "retains a failed native unit judgment after successful execution with %s", variant => {
+      const fixture = createCiReviewFixture();
+      const specialist = fixture.input.specialists[0]!;
+      if (variant !== "no forwarded result") {
+        const previous = createCiReviewFixture();
+        const attempt = previous.boundary.verify("unit", previous.input.context);
+        const forwarded = attempt.native!.execution!.evidence![0]!;
+        expect(forwarded.metadata).toMatchObject({
+          ...revisionMetadata(fixture.input.context), action: "unit", status: "passed",
+        });
+        if (variant === "distinct ID") forwarded.id = "forwarded-unit";
+        if (variant === "other producer") forwarded.producer = "ci-specialist";
+        specialist.evidence.push(forwarded);
+        specialist.findings[0]!.evidenceIds.push(forwarded.id);
+        if (variant === "reversed specialists") fixture.input.specialists.reverse();
+      }
+
+      const execute = fixture.executor.execute;
+      fixture.executor.execute = request => {
+        const result = execute(request);
+        if (request.capabilityId === "verification.unit") result.evidence![0]!.metadata!.status = "failed";
+        return result;
+      };
+      const result = runCiReview(fixture.input, fixture.boundary);
+      const unit = result.attempts[0]?.native?.execution;
+      expect(fixture.calls).toEqual(["unit", "typecheck"]);
+      expect(result.attempts.map(attempt => attempt.disposition)).toEqual(["recorded", "recorded"]);
+      expect(unit?.status).toBe("succeeded");
+      expect(unit?.evidence?.[0]?.metadata?.status).toBe("failed");
+      expect(result.evaluation.evidence).toContainEqual(unit?.evidence?.[0]);
+      expect(result.handoffs.find(h => h.fromStageId === specialist.assignmentId)?.evidence).toEqual(specialist.evidence);
+      expect(result.report.technical).toBe("failed");
+      expect(result.report.ownerApproval).toBe("pending");
+      expect(result.evaluation.result).toBe("failed");
+      expect(result.outcome).toMatchObject({ status: "failed", reasonCode: "evaluation-failed" });
+      expect(result.report.checks.map(check => check.status)).toEqual(["failed", "passed", "failed"]);
+    },
+  );
 
   it("cannot infer complete verification from a single named passing action", () => {
     const fixture = createCiReviewFixture(); fixture.input.requestedActions = ["unit"];
