@@ -20,7 +20,7 @@
   "homepage": "https://github.com/JCDev26/agentic-engineering-reference#readme",
   "devDependencies": {
     "@types/node": "^22.20.7",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "private": true,
