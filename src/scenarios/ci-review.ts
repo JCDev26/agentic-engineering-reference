@@ -10,7 +10,7 @@ import type { Evaluation } from "../domain/evaluation.js";
 import type { Handoff } from "../domain/handoff.js";
 import type { Outcome } from "../domain/outcome.js";
 import { createRunReport, type RunCheck, type RunContext, type RunReport } from "../reporting/run-report.js";
-import { currentContext, currentEvidence, revisionMetadata, type ReviewContext } from "./ci-review-context.js";
+import { contextDigestVersion, currentContext, currentEvidence, revisionMetadata, type ReviewContext } from "./ci-review-context.js";
 
 export const verificationActions = Object.freeze(["unit", "typecheck"] as const);
 export type VerificationAction = typeof verificationActions[number];
@@ -36,6 +36,7 @@ export interface Finding {
 export interface SpecialistResult {
   assignmentId: string;
   packetDigest: string;
+  digestVersion?: 2;
   durationMs: number;
   evidence: Evidence[];
   findings: Finding[];
@@ -62,11 +63,12 @@ export interface VerificationAttempt {
 /** Trusted composition supplies grants separately. Neither report nor prompt is an authority input.
  * This is local call gating and per-boundary deduplication, not a host sandbox or durable ledger. */
 export function createVerificationBoundary(context: ReviewContext,
-  grant: { packetDigest: string; actions: readonly VerificationAction[] },
+  grant: { packetDigest: string; digestVersion?: 2; actions: readonly VerificationAction[] },
   executor: Executor, observe: () => ReviewControl) {
   const approved = structuredClone(context);
   const capabilities = [...grant.actions].map(action => `verification.${action}`);
   const grantedDigest = grant.packetDigest;
+  const approvedVersion = contextDigestVersion(approved), grantedVersion = contextDigestVersion(grant);
   const attempted = new Set<string>();
   let terminal: { disposition: "cancelled" | "unknown" | "budget-exhausted"; reason: string } | undefined;
   const runner = new ContributionRunner(new DeterministicPolicyEngine(), new InMemoryEvidenceRecorder(), executor);
@@ -85,7 +87,9 @@ export function createVerificationBoundary(context: ReviewContext,
         before.termination === "unknown" ? "unknown" : "cancelled", "Cancellation or unknown termination prevents a new invocation.");
       if (!Number.isFinite(before.elapsedMs) || before.elapsedMs < 0
           || before.elapsedMs >= approved.limits.maxSessionMs) return halt("budget-exhausted", "Session budget unavailable or exhausted.");
-      if (!currentContext(requested) || requested.digest !== approved.digest || grantedDigest !== approved.digest) {
+      if (!currentContext(requested) || approvedVersion === null || grantedVersion !== approvedVersion
+          || contextDigestVersion(requested) !== approvedVersion || requested.digest !== approved.digest
+          || grantedDigest !== approved.digest) {
         return stop("blocked", "Stale context or revision-bound grant.");
       }
       if (!(verificationActions as readonly string[]).includes(action)) return stop("blocked", "Action is not named verification.");
@@ -130,7 +134,7 @@ export interface ReviewInput {
   sourceOutcome?: Outcome;
 }
 export interface ReviewPacket {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   mode: "fixture";
   context: ReviewContext;
   prerequisites: Prerequisite[];
@@ -190,7 +194,7 @@ export function runCiReview(input: ReviewInput, boundary: VerificationBoundary):
       || input.assignments.some(a => input.specialists.filter(s => s.assignmentId === a.id).length !== 1)) {
     stop("blocked", "Join waits for exactly one result from each assigned specialist.");
   } else if (input.specialists.some(s => Buffer.byteLength(JSON.stringify(s), "utf8") > context.limits.maxHandoffBytes
-      || s.packetDigest !== context.digest
+      || contextDigestVersion(s) !== contextDigestVersion(context) || s.packetDigest !== context.digest
       || s.evidence.length === 0 || s.evidence.some(e => !currentEvidence(e, context))
       || s.findings.length === 0 || s.findings.length > context.limits.maxFindingsPerSpecialist
       || new Set(s.findings.map(f => f.claim)).size !== s.findings.length
@@ -273,7 +277,8 @@ export function runCiReview(input: ReviewInput, boundary: VerificationBoundary):
     commit: context.source.commit, ...input.observation },
     [...checks, { name: "review-packet", status: resultStatus, evidence: evidence.map(e => e.contentReference) }],
     { applicability: "not-applicable", rationale: "This fixture scenario produces no visual product." });
-  return structuredClone({ schemaVersion: 1, mode: "fixture", context, prerequisites: input.prerequisites,
+  return structuredClone({ schemaVersion: contextDigestVersion(context) === 2 ? 2 : 1,
+    mode: "fixture", context, prerequisites: input.prerequisites,
     assignments: input.assignments, specialists: input.specialists, handoffs, joined, session, attempts,
     evaluation, outcome, ...(verificationWorkflow ? { verificationWorkflow } : {}),
     ...(input.sourceOutcome ? { sourceOutcome: input.sourceOutcome } : {}), report,
@@ -282,7 +287,9 @@ export function runCiReview(input: ReviewInput, boundary: VerificationBoundary):
 
 /** Read/reinterpret evidence only. No boundary, executor, network or retry path is accepted. */
 export function replayCiReview(recorded: ReviewPacket, target: ReviewContext) {
-  const current = currentContext(recorded.context) && currentContext(target)
+  const version = contextDigestVersion(recorded.context);
+  const current = recorded.mode === "fixture" && version !== null && recorded.schemaVersion === version
+    && version === contextDigestVersion(target) && currentContext(recorded.context) && currentContext(target)
     && recorded.context.digest === target.digest;
   return { recorded: structuredClone(recorded), applicability: current ? "current" as const : "historical" as const,
     technical: current ? recorded.report.technical : "inconclusive" as const };
