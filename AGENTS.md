@@ -2,6 +2,12 @@
 
 This is a bounded synchronous, in-memory engineering reference, not a production agent platform.
 Read README.md first; load task-specific contracts and tests only as needed.
+For owner-specific work, read the existing private Master Project Portfolio
+section `Project memory — agentic-engineering-reference` through the owner-approved
+Notion connection; the public repo remains usable without it. It records intent and
+decisions, not executable authority. Confirm task scope, checkout, tool availability
+and approvals before acting; repository contracts and deterministic harnesses govern
+execution. Keep private links, credentials and raw operating evidence out of source.
 Visitors read the worked examples and copy the two challenge prompts into the target project. Keep executable quality tasks, swarm tools and worksheet generators in the Playwright Wrapper. The validation commands below are for reference maintainers.
 Domain contracts: src/domain; deterministic execution/governance: src/core; examples: src/scenarios.
 Portable observation contract: docs/run-evidence-v1.md; implementation: src/reporting/run-report.ts.

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Evidence } from "../domain/evidence.js";
 import type { Executor } from "../core/executor.js";
-import { createReviewContext, reviewLimits, revisionMetadata, type ReviewLimits } from "./ci-review-context.js";
+import { createReviewContext, createReviewContextV2, reviewLimits, revisionMetadata, type ReviewLimits } from "./ci-review-context.js";
 import { createVerificationBoundary, verificationActions, verificationProducer,
   type ReviewControl, type ReviewInput, type VerificationAction } from "./ci-review.js";
 
@@ -9,9 +9,12 @@ import { createVerificationBoundary, verificationActions, verificationProducer,
 export function createCiReviewFixture(options: {
   limits?: Partial<ReviewLimits>;
   grantedActions?: readonly VerificationAction[];
+  digestVersion?: 2;
 } = {}) {
   const configuration = JSON.parse(readFileSync("config/ci-review-fixtures.json", "utf8")) as { limits: ReviewLimits };
-  const context = createReviewContext({ taskId: "ci-review-fixture", owner: "repository-owner",
+  if (Object.hasOwn(options, "digestVersion") && options.digestVersion !== 2) throw new Error("Unknown digest version.");
+  const createContext = options.digestVersion === 2 ? createReviewContextV2 : createReviewContext;
+  const context = createContext({ taskId: "ci-review-fixture", owner: "repository-owner",
     objective: "Diagnose one CI result and collect named verification for human review",
     source: { repository: "example/personal-workflow", commit: "a".repeat(40), runId: "fixture-run", attempt: 1 },
     files: [{ path: "package.json", content: '{"scripts":{"test":"vitest run","typecheck":"tsc --noEmit"}}' },
@@ -36,7 +39,7 @@ export function createCiReviewFixture(options: {
         prerequisiteIds: ["source-snapshot"], allowedActions: ["context.read", "analysis.return"] },
     ],
     specialists: ["ci", "contracts"].map((assignmentId, index) => ({ assignmentId,
-      packetDigest: context.digest, durationMs: 400 + index * 100,
+      packetDigest: context.digest, ...(context.digestVersion === 2 ? { digestVersion: 2 as const } : {}), durationMs: 400 + index * 100,
       evidence: [evidence(`${assignmentId}-observation`, assignmentId)],
       findings: [{ claim: "verification-readiness", conclusion: "supported",
         summary: `${assignmentId} fixture found its declared prerequisites satisfied`, evidenceIds: [`${assignmentId}-observation`] }],
@@ -55,7 +58,7 @@ export function createCiReviewFixture(options: {
         contributionId: request.contribution.id, type: "test-result" }] };
   } };
   const boundary = createVerificationBoundary(context, {
-    packetDigest: context.digest, actions: options.grantedActions ?? verificationActions,
+    packetDigest: context.digest, ...(context.digestVersion === 2 ? { digestVersion: 2 as const } : {}), actions: options.grantedActions ?? verificationActions,
   }, executor, () => ({ ...control }));
   return { input, control, executor, calls, boundary };
 }
