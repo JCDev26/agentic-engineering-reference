@@ -1,6 +1,6 @@
 # Agentic Engineering Reference
 
-Use this repository as a reading guide and an architectural obstacle course. Start with one engineering decision. Identify who can act, what evidence would establish success, and who decides whether the work can advance.
+Use this repository as a reading guide and an architectural obstacle course. Start with one engineering decision. Identify who can act, what evidence would establish success, and who decides whether the work can advance. The runnable TypeScript examples are synchronous, in-memory references for deterministic governance and evidence review, not a hosted agent orchestration platform.
 
 | What brings you here? | Start here |
 | --- | --- |
@@ -105,4 +105,22 @@ These reporting adapters are optional library utilities. Existing CLI/CI output 
 
 ## CI review case study
 
-The revision-bound CI scenario illustrates how prerequisites, specialist handoffs, verification and a human review packet fit together. Its fixture and maintainer validation remain available in the repository history and source. For an operational quality task or swarm session, start in the [Playwright Wrapper](https://github.com/JCDev26/playwright-agent-wrapper-starter).
+The [revision-bound CI review fixtures](docs/scenarios/ci-review-fixtures.md) illustrate how prerequisites, specialist handoffs, verification and a human review packet fit together using synthetic data. Only current, designated direct verifier judgments can establish technical acceptance; forwarded specialist findings remain evidence, not verdict authority. Technical acceptance is separate from the human decision.
+
+The default fixture and CLI keep the original v1 evidence format. The opt-in v2 fixture uses canonical UTF-8 byte ordering and an explicit digest version to avoid locale-dependent path ordering. Mixed or unknown versions do not count as current evidence; historical reports are not rewritten. See the [version compatibility tests](tests/ci-review-version.test.ts). This is a local portability demonstration, not authenticated production evidence or a live agent benchmark.
+
+### Run the reference locally
+
+For maintainers, use a supported Node version (22.24.x or later in Node 22, or 24.24.x or later in Node 24; see [package.json](package.json)) and the checked-in lockfile:
+
+```sh
+npm ci
+npm test
+npm run typecheck
+npm run reference:ci-review:build
+npm run --silent reference:ci-review -- --case healthy
+```
+
+The final command emits synthetic JSON. A successful CLI invocation does not establish that a real test ran or an owner approved it. Read the native outcomes and named checks, and use the [fixture guide](docs/scenarios/ci-review-fixtures.md) for other cases and replay.
+
+For an operational quality task or swarm session, start in the [Playwright Wrapper](https://github.com/JCDev26/playwright-agent-wrapper-starter).
